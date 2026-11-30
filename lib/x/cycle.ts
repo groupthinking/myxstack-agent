@@ -137,7 +137,7 @@ async function resolveUserId(
   requests: XCall[],
   store: SeenStore,
 ): Promise<string> {
-  if (state.userId && POST_ID.test(state.userId)) return state.userId;
+  // An explicit X_USER_ID always wins over a stored id, so changing it takes effect.
   const configured = env.X_USER_ID?.trim() ?? "";
   if (configured) {
     if (!POST_ID.test(configured)) {
@@ -145,6 +145,7 @@ async function resolveUserId(
     }
     return configured;
   }
+  if (state.userId && POST_ID.test(state.userId)) return state.userId;
   const userId = await getUserIdByUsername(account, token, fetchImpl, requests);
   await store.write({ ...state, userId });
   return userId;

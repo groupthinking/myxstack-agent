@@ -14,7 +14,17 @@ const PLACEHOLDER_SECRETS = new Set([
   "xxx",
 ]);
 
+// Vercel cron jobs call the path with an HTTP GET, so GET runs the same
+// authorized cycle as POST. Both require Authorization: Bearer <CRON_SECRET>.
+export async function GET(request: Request) {
+  return handle(request);
+}
+
 export async function POST(request: Request) {
+  return handle(request);
+}
+
+async function handle(request: Request): Promise<Response> {
   const denied = authorizeCron(request);
   if (denied) return denied;
   const result = await runAgentCycle();

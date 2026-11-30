@@ -3,7 +3,7 @@ import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { POST } from "../../app/api/agent/route";
+import { GET, POST } from "../../app/api/agent/route";
 import { getPostsByIds } from "./client";
 import { runAgentCycle } from "./cycle";
 import { FileSeenStore, MemorySeenStore, RedisRestStore } from "./store";
@@ -97,6 +97,54 @@ test("POST with the wrong secret does not run the cycle", async () => {
   } finally {
     restoreRouteEnv(previous);
   }
+});
+
+test("GET (Vercel cron) uses the same CRON_SECRET check as POST", async () => {
+  const previous = saveRouteEnv();
+  process.env.CRON_SECRET = "cron-secret-for-test";
+  process.env.X_BEARER_TOKEN = TOKEN;
+  try {
+    const response = await GET(authorizedRequest("not-the-secret"));
+    const body = (await response.json()) as { ran: boolean; requests: unknown[] };
+    assert.equal(response.status, 401);
+    assert.equal(body.ran, false);
+    assert.deepEqual(body.requests, []);
+  } finally {
+    restoreRouteEnv(previous);
+  }
+});
+
+test("GET with the right secret reaches the cycle and stops without a token", async () => {
+  const previous = saveRouteEnv();
+  process.env.CRON_SECRET = "cron-secret-for-test";
+  delete process.env.X_USER_ACCESS_TOKEN;
+  delete process.env.X_BEARER_TOKEN;
+  try {
+    const response = await GET(authorizedRequest("cron-secret-for-test"));
+    const body = (await response.json()) as { ran: boolean; error?: string };
+    assert.equal(response.status, 503);
+    assert.equal(body.ran, false);
+    assert.match(body.error ?? "", /X_USER_ACCESS_TOKEN or X_BEARER_TOKEN/);
+  } finally {
+    restoreRouteEnv(previous);
+  }
+});
+
+test("X_USER_ID takes precedence over a stored user id", async () => {
+  const store = new MemorySeenStore();
+  await store.write({ userId: "111", sinceId: null, seenIds: [] });
+  const urls: string[] = [];
+  const result = await runAgentCycle({
+    env: { X_USER_ACCESS_TOKEN: TOKEN, X_USER_ID: "222" },
+    fetchImpl: async (input) => {
+      urls.push(String(input));
+      return json({ data: [] });
+    },
+    store,
+  });
+  assert.equal(result.ran, true);
+  assert.equal(urls.length, 1);
+  assert.match(urls[0], /\/2\/users\/222\/tweets/);
 });
 
 test("the same post id is not fetched or acted on twice", async () => {
