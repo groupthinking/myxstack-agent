@@ -2,7 +2,7 @@
 
 One cycle reads recent posts for [@MyXStack](https://x.com/MyXStack) from the official X API and skips post ids it has already handled.
 
-`POST /api/agent` is the Vercel route. A cycle with no X credential returns `ran: false` and does not call the API.
+`GET` or `POST /api/agent` is the Vercel route (Vercel cron jobs send `GET`). A cycle with no X credential returns `ran: false` and does not call the API.
 
 Grok, Composio, and the X MCP are not used. The previous README named them, and `AGENTS.md` was not in this tree. There is no client or credential for those layers here.
 
@@ -32,7 +32,7 @@ Prices below are from the X API pay-per-usage page, not from this repo: [Pricing
 | --- | --- | --- |
 | `GET /2/users/by/username/:username` | Once, until the user id is stored, and only if `X_USER_ID` is unset | 1 user read |
 | `GET /2/users/:id/tweets` | Every successful cycle | 1 post read per post in the page |
-| `GET /2/tweets?ids=` | Only when more than one returned post has no text | 1 post read per post returned, in chunks of 100 ids |
+| `GET /2/tweets?ids=` | Only when a returned, unhandled post has no text | 1 post read per post returned, in chunks of 100 ids |
 
 Published unit prices on that page:
 
@@ -53,10 +53,10 @@ Endpoint shape: [Timelines](https://docs.x.com/x-api/posts/timelines/introductio
 
 Set one X credential. Prefer the user token when the app owns @MyXStack.
 
-- `CRON_SECRET` — required. `POST /api/agent` rejects the call unless `Authorization` is `Bearer` plus this value. Vercel cron sends that header when this variable is set.
+- `CRON_SECRET` — required. `/api/agent` (GET or POST) rejects the call unless `Authorization` is `Bearer` plus this value. Vercel cron sends that header when this variable is set.
 - `X_USER_ACCESS_TOKEN` — OAuth 2.0 user token (`tweet.read`, `users.read`)
 - `X_BEARER_TOKEN` — app-only bearer token
-- `X_USER_ID` — optional numeric id; skips the username lookup
+- `X_USER_ID` — optional numeric id; skips the username lookup and takes precedence over a stored id
 - `X_USERNAME` — optional, default `MyXStack`
 - `KV_REST_API_URL` and `KV_REST_API_TOKEN`, or `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` — durable dedupe store, required on Vercel
 - `SEEN_POSTS_PATH` — optional file path when not on Vercel
@@ -70,4 +70,14 @@ npm test
 npm run dev
 ```
 
-`POST /api/agent` runs the cycle only when `Authorization` matches `CRON_SECRET` and an X credential is set. Otherwise the JSON `status` is `Cycle did not run`.
+`GET`/`POST /api/agent` runs the cycle only when `Authorization` matches `CRON_SECRET` and an X credential is set. Otherwise the JSON `status` is `Cycle did not run`.
+
+## Schedule
+
+`vercel.json` does not define a cron yet, so nothing runs a cycle on its own. To schedule it, add a `crons` entry (Vercel calls the path with `GET` and sends `Authorization: Bearer $CRON_SECRET`), for example:
+
+```json
+"crons": [{ "path": "/api/agent", "schedule": "0 * * * *" }]
+```
+
+Every scheduled cycle is a billed X API read, so pick the interval deliberately.
